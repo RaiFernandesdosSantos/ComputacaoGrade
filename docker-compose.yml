@@ -1,0 +1,76 @@
+version: "3.13"
+
+services:
+  supervisor:
+    build: ./supervisor
+    container_name: supervisor
+    ports:
+      - "8080:8080"
+    depends_on:
+      - worker
+    networks:
+      - grid
+
+  worker:
+    build: ./worker
+    environment:
+      - SUPERVISOR_URL: https://supervisor:8080
+        WORKER_PORT: 8001
+    ports:
+      - "8001:8001"
+    networks:
+      - grid
+
+  worker1:
+    build: ./worker
+    environment:
+      - SUPERVISOR_URL: https://supervisor:8080
+        WORKER_PORT: 8002
+    ports:
+      - "8002:8002"
+    networks:
+      - grid
+
+  worker2:
+    build: ./worker
+    environment:
+      - SUPERVISOR_URL: https://supervisor:8080
+        WORKER_PORT: 8003
+    ports:
+      - "8003:8003"
+    networks:
+      - grid
+
+  worker3:
+    build: ./worker
+    environment:
+      - SUPERVISOR_URL: https://supervisor:8080
+        WORKER_PORT: 8004
+    ports:
+      - "8004:8004"
+    networks:
+      - grid
+
+  worker4:
+    build: ./worker
+    environment:
+      - SUPERVISOR_URL: https://supervisor:8080
+        WORKER_PORT: 8005
+    ports:
+      - "8005:8005"
+    networks:
+      - grid
+
+  interface:
+    build: ./interface
+    container_name: interface
+    ports:
+      - "8500:8500"
+    depends_on:
+      - supervisor
+    networks:
+      - grid
+
+networks:
+  grid:
+    driver: bridge
