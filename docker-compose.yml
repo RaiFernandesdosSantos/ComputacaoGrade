@@ -1,5 +1,3 @@
-version: "3.13"
-
 services:
   supervisor:
     build: ./supervisor
@@ -12,50 +10,50 @@ services:
       - grid
 
   worker:
-    build: ./worker
+    build: ./workers
     environment:
-      - SUPERVISOR_URL: https://supervisor:8080
-        WORKER_PORT: 8001
+      SUPERVISOR_URL: https://supervisor:8080
+      s_PORT: 8001
     ports:
       - "8001:8001"
     networks:
       - grid
 
   worker1:
-    build: ./worker
+    build: ./workers
     environment:
-      - SUPERVISOR_URL: https://supervisor:8080
-        WORKER_PORT: 8002
+      SUPERVISOR_URL: https://supervisor:8080
+      WORKER_PORT: 8002
     ports:
       - "8002:8002"
     networks:
       - grid
 
   worker2:
-    build: ./worker
+    build: ./workers
     environment:
-      - SUPERVISOR_URL: https://supervisor:8080
-        WORKER_PORT: 8003
+      SUPERVISOR_URL: https://supervisor:8080
+      WORKER_PORT: 8003
     ports:
       - "8003:8003"
     networks:
       - grid
 
   worker3:
-    build: ./worker
+    build: ./workers
     environment:
-      - SUPERVISOR_URL: https://supervisor:8080
-        WORKER_PORT: 8004
+      SUPERVISOR_URL: https://supervisor:8080
+      WORKER_PORT: 8004
     ports:
       - "8004:8004"
     networks:
       - grid
 
   worker4:
-    build: ./worker
+    build: ./workers
     environment:
-      - SUPERVISOR_URL: https://supervisor:8080
-        WORKER_PORT: 8005
+      SUPERVISOR_URL: https://supervisor:8080
+      WORKER_PORT: 8005
     ports:
       - "8005:8005"
     networks:
