@@ -10,7 +10,7 @@ os.makedirs(CHECKPOINT_DIR, exist_ok=True)
 def save_checkpoint(task_id: str, data: dict) -> bool:
     """Salva o estado de uma tarefa"""
     try:
-        filepath = os.path.join(CHECKPOINT_DIR, f"{task_id}.json")
+        filepath = os.path.join(CHECKPOINT_DIR, f"checkpoints.json")
         with open(filepath, "w") as f:
             json.dump(data, f)
         return True
