@@ -4,11 +4,11 @@ WORKDIR /app
 
 ENV PYTHONUNBUFFERED=1
 
-COPY . /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-RUN pip install -r requirements.txt
+COPY . .
 
-ENV SUPERVISOR_URL=https://supervisor:8080 \
-    WORKER_CAPACITY=2
+ENV SUPERVISOR_URL=http://supervisor:8080
 
-CMD ["python", "./app/main"]
+CMD ["python", "app/main.py"]

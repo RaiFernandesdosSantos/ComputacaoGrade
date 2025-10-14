@@ -1,69 +1,99 @@
 services:
   supervisor:
-    build: ./supervisor
+    build:
+      context: ./supervisor
+      dockerfile: Dockerfile
     container_name: supervisor
     ports:
       - "8080:8080"
-    depends_on:
-      - worker
     networks:
       - grid
 
   worker:
-    build: ./workers
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: worker
     environment:
-      SUPERVISOR_URL: https://supervisor:8080
-      s_PORT: 8001
+      WORKER_PORT: 8001
+      NOME_CONTAINER: worker
     ports:
       - "8001:8001"
+    depends_on:
+      - supervisor
     networks:
       - grid
 
   worker1:
-    build: ./workers
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: worker1
     environment:
-      SUPERVISOR_URL: https://supervisor:8080
       WORKER_PORT: 8002
+      NOME_CONTAINER: worker1
     ports:
       - "8002:8002"
+    depends_on:
+      - supervisor
     networks:
       - grid
 
   worker2:
-    build: ./workers
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: worker2
     environment:
-      SUPERVISOR_URL: https://supervisor:8080
       WORKER_PORT: 8003
+      NOME_CONTAINER: worker2
     ports:
       - "8003:8003"
+    depends_on:
+      - supervisor
     networks:
       - grid
 
   worker3:
-    build: ./workers
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: worker3
     environment:
-      SUPERVISOR_URL: https://supervisor:8080
       WORKER_PORT: 8004
+      NOME_CONTAINER: worker3
     ports:
       - "8004:8004"
+    depends_on:
+      - supervisor
     networks:
       - grid
 
   worker4:
-    build: ./workers
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: worker4
     environment:
-      SUPERVISOR_URL: https://supervisor:8080
       WORKER_PORT: 8005
+      NOME_CONTAINER: worker4
     ports:
       - "8005:8005"
+    depends_on:
+      - supervisor
     networks:
       - grid
 
-  interface:
-    build: ./interface
-    container_name: interface
+  worker5:
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: worker5
+    environment:
+      WORKER_PORT: 8006
+      NOME_CONTAINER: worker5
     ports:
-      - "8500:8500"
+      - "8006:8006"
     depends_on:
       - supervisor
     networks:

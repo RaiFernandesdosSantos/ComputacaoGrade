@@ -1,11 +1,7 @@
 import uuid
 import aiohttp
 from typing import Dict, Optional, List
-import checkpoint
-import logging
-
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+import time
 
 
 class Worker:
@@ -16,40 +12,39 @@ class Worker:
 
 
 class Task:
-    def __init__(self, task_id: str, data: dict):
+    def __init__(self, task_id: str, data: dict, is_benchmark: bool = False):
         self.id = task_id
         self.data = data
         self.status = "pending"
         self.assigned_worker: Optional[str] = None
         self.result: Optional[dict] = None
         self.subtasks: List[dict] = []
-
-    def to_dict(self):
-        return {
-            "id": self.id,
-            "data": self.data,
-            "status": self.status,
-            "assigned_worker": self.assigned_worker,
-            "result": self.result,
-            "subtasks": self.subtasks,
-        }
+        self.completed_chunks: Dict[str, dict] = {}
+        self.is_benchmark = is_benchmark
+        self.start_time = time.time()
 
 
 class TaskManager:
     def __init__(self):
         self.workers: Dict[str, Worker] = {}
         self.tasks: Dict[str, Task] = {}
+        self.benchmark_tasks: Dict[str, Task] = {}
 
-    async def register_worker(self, url: str) -> str:
+    async def register_worker(self, url: str):
         worker_id = str(uuid.uuid4())
         self.workers[worker_id] = Worker(worker_id, url)
         print(f"✅ Worker registrado: {url}")
         return worker_id
 
-    async def create_task(self, data: dict) -> str:
+    async def create_task(self, data: dict, is_benchmark: bool = False):
         task_id = str(uuid.uuid4())
         task = Task(task_id, data)
-        self.tasks[task_id] = task
+
+        if is_benchmark:
+            self.benchmark_tasks[task_id] = task
+        else:
+            self.tasks[task_id] = task
+
         print(f"📝 Nova tarefa criada: {task_id}")
 
         num_workers = len([w for w in self.workers.values() if w.status])
@@ -61,17 +56,11 @@ class TaskManager:
         task.subtasks = chunks
         print(f"📦 Tarefa dividida em {len(chunks)} chunks")
 
-        checkpoint.save_checkpoint(task_id, task.to_dict())
-
-        await self.assign_task(task_id)
+        await self.assign_task(task_id, is_benchmark)
         return task_id
 
-    async def assign_task(self, task_id: str):
-        saved_data = checkpoint.load_checkpoint(task_id)
-        if saved_data:
-            self.tasks[task_id] = saved_data
-
-        task = self.tasks[task_id]
+    async def assign_task(self, task_id: str, is_benchmark: bool = False):
+        task = self.benchmark_tasks[task_id] if is_benchmark else self.tasks[task_id]
         available = [w for w in self.workers.values() if w.status]
 
         if not available:
@@ -79,22 +68,18 @@ class TaskManager:
             return
 
         for i, chunk in enumerate(task.subtasks):
-            worker = available[i]
-            worker.status = False
+            if i < len(available):
+                worker = available[i]
+                worker.status = False
 
-            print(f"🚀 Chunk {chunk['chunk_id']} atribuído ao worker {worker.id}")
-            print(f"   Range: {chunk['start']} - {chunk['end']}")
+                print(f"🚀 Chunk {chunk['chunk_id']} atribuído ao worker {worker.id}")
+                print(f"   Range: {chunk['start']} - {chunk['end']}")
 
-            # Aqui você enviaria para o worker via HTTP
-            await self.send_chunk_to_worker(worker, task_id, chunk)
+                await self.send_chunk_to_worker(worker, task_id, chunk, is_benchmark)
 
         task.status = "assigned"
-        checkpoint.save_checkpoint(task_id, task.to_dict())
 
-    def divide_task_into_chunks(
-        self, start: int, end: int, num_chunks: int
-    ) -> List[dict]:
-        """Divide uma tarefa em chunks (pedaços) para distribuir entre workers"""
+    def divide_task_into_chunks(self, start: int, end: int, num_chunks: int):
         if num_chunks <= 0:
             num_chunks = 1
 
@@ -104,7 +89,6 @@ class TaskManager:
         chunks = []
         for i in range(num_chunks):
             chunk_start = start + (i * chunk_size)
-            # O último chunk pega todos os números restantes
             chunk_end = end if i == num_chunks - 1 else chunk_start + chunk_size - 1
 
             chunks.append(
@@ -113,13 +97,15 @@ class TaskManager:
 
         return chunks
 
-    async def send_chunk_to_worker(self, worker: Worker, task_id: str, chunk: dict):
-        """Envia um chunk de tarefa para um worker específico"""
+    async def send_chunk_to_worker(
+        self, worker: Worker, task_id: str, chunk: dict, is_benchmark: bool = False
+    ):
         payload = {
             "task_id": task_id,
             "chunk_id": chunk["chunk_id"],
             "start": chunk["start"],
             "end": chunk["end"],
+            "is_benchmark": is_benchmark,
         }
 
         try:
@@ -140,31 +126,29 @@ class TaskManager:
             print(f"❌ Erro ao conectar com worker {worker.id}: {e}")
             worker.status = True
 
-    async def process_result(self, task_id: str, result: dict):
-        task = self.tasks.get(task_id)
+    async def process_result(
+        self, task_id: str, result: dict, is_benchmark: bool = False
+    ):
+        task = self.benchmark_tasks[task_id] if is_benchmark else self.tasks[task_id]
         if not task:
             return {"error": "Tarefa não encontrada"}
 
-        task.result = result
-        task.status = "completed"
+        chunk_id = result.get("chunk_id")
 
-        worker = self.workers.get(task.assigned_worker)
-        if worker:
-            worker.status = True
+        task.completed_chunks[chunk_id] = result
+        tempo = result.get("tempo_calculo", "N/A")
+        print(f"✅ Chunk {chunk_id} concluído em {tempo}s")
+        print(f"   ({len(task.completed_chunks)}/{len(task.subtasks)} chunks)")
 
-        print(f"✅ Resultado recebido da tarefa {task_id}")
-        return {"status": "ok"}
+        if len(task.completed_chunks) == len(task.subtasks):
+            elapsed = time.time() - task.start_time
+            print(f"🎉 Tarefa {task_id[:8]} concluída em {elapsed:.2f}s")
 
-    async def reassign_task(self, task_id: str) -> bool:
-        """Caso um worker falhe, tarefa pode ser reassinada"""
-        if task_id not in self.tasks:
-            return False
+            task.status = "completed"
 
-        saved_data = checkpoint.load_checkpoint(task_id)
-        if saved_data:
-            self.tasks[task_id] = saved_data
-            self.tasks[task_id]["status"] = "pending"
-            self.tasks[task_id].pop("worker", None)
-            return True
+            for worker in self.workers.values():
+                worker.status = True
 
-        return False
+            return {"status": "ok", "message": "Tarefa concluída"}
+        else:
+            return {"status": "ok", "message": "Chunk registrado"}
