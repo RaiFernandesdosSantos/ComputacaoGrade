@@ -54,18 +54,18 @@ async def execute_task(request: ExecuteRequest):
         primos = calculator.find_primes_in_range(request.start, request.end)
 
         result = {
-            "chunk_id": request.chunk_id,
             "task_id": request.task_id,
-            "primos": primos["primos"],
-            "quantidade": primos["quantidade"],
-            "tempo_calculo": primos["processing_time"],
+            "chunk_id": request.chunk_id,
+            "primos": primos.get("primos", []),
+            "quantidade": primos.get("quantidade", 0),
+            "tempo_calculo": primos.get("processing_time", 0),
         }
 
         print(
             f"✅ Chunk {request.chunk_id} concluído: {len(primos)} primos encontrados"
         )
 
-        await send_result(request.task_id, result)
+        await send_result(result)
 
         return result
 
@@ -74,12 +74,12 @@ async def execute_task(request: ExecuteRequest):
         return {"error": str(e)}
 
 
-async def send_result(task_id: str, result: dict):
+async def send_result(result: dict):
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(
                 f"{SUPERVISOR_URL}/result",
-                json={"task_id": task_id, "result": result},
+                json=result,
                 timeout=aiohttp.ClientTimeout(total=10),
             ) as response:
                 if response.status == 200:

@@ -12,7 +12,11 @@ class Worker:
 
 
 class Task:
-    def __init__(self, task_id: str, data: dict, is_benchmark: bool = False):
+    def __init__(
+        self,
+        task_id: str,
+        data: dict,
+    ):
         self.id = task_id
         self.data = data
         self.status = "pending"
@@ -20,7 +24,6 @@ class Task:
         self.result: Optional[dict] = None
         self.subtasks: List[dict] = []
         self.completed_chunks: Dict[str, dict] = {}
-        self.is_benchmark = is_benchmark
         self.start_time = time.time()
 
 
@@ -28,7 +31,8 @@ class TaskManager:
     def __init__(self):
         self.workers: Dict[str, Worker] = {}
         self.tasks: Dict[str, Task] = {}
-        self.benchmark_tasks: Dict[str, Task] = {}
+        self.tempo_chunk = 0
+        self.tempo_full = 0
 
     async def register_worker(self, url: str):
         worker_id = str(uuid.uuid4())
@@ -36,31 +40,27 @@ class TaskManager:
         print(f"✅ Worker registrado: {url}")
         return worker_id
 
-    async def create_task(self, data: dict, is_benchmark: bool = False):
+    async def create_task(self, data: dict):
         task_id = str(uuid.uuid4())
         task = Task(task_id, data)
-
-        if is_benchmark:
-            self.benchmark_tasks[task_id] = task
-        else:
-            self.tasks[task_id] = task
+        self.tasks[task_id] = task
 
         print(f"📝 Nova tarefa criada: {task_id}")
 
-        num_workers = len([w for w in self.workers.values() if w.status])
+        num_workers = len([w for w in self.workers.values() if w.status]) - 1
         if num_workers == 0:
             print("⚠️ Nenhum worker disponível!")
             return task_id
 
         chunks = self.divide_task_into_chunks(data["start"], data["end"], num_workers)
+        chunks.append({"chunk_id": "full", "start": data["start"], "end": data["end"]})
         task.subtasks = chunks
-        print(f"📦 Tarefa dividida em {len(chunks)} chunks")
 
-        await self.assign_task(task_id, is_benchmark)
+        await self.assign_task(task_id)
         return task_id
 
-    async def assign_task(self, task_id: str, is_benchmark: bool = False):
-        task = self.benchmark_tasks[task_id] if is_benchmark else self.tasks[task_id]
+    async def assign_task(self, task_id: str):
+        task = self.tasks[task_id]
         available = [w for w in self.workers.values() if w.status]
 
         if not available:
@@ -72,10 +72,11 @@ class TaskManager:
                 worker = available[i]
                 worker.status = False
 
-                print(f"🚀 Chunk {chunk['chunk_id']} atribuído ao worker {worker.id}")
-                print(f"   Range: {chunk['start']} - {chunk['end']}")
+                print(
+                    f"🚀 Range: {chunk['start']} - {chunk['end']} atribuído ao worker {worker.id}"
+                )
 
-                await self.send_chunk_to_worker(worker, task_id, chunk, is_benchmark)
+                await self.send_chunk_to_worker(worker, task_id, chunk)
 
         task.status = "assigned"
 
@@ -97,15 +98,12 @@ class TaskManager:
 
         return chunks
 
-    async def send_chunk_to_worker(
-        self, worker: Worker, task_id: str, chunk: dict, is_benchmark: bool = False
-    ):
+    async def send_chunk_to_worker(self, worker: Worker, task_id: str, chunk: dict):
         payload = {
             "task_id": task_id,
             "chunk_id": chunk["chunk_id"],
             "start": chunk["start"],
             "end": chunk["end"],
-            "is_benchmark": is_benchmark,
         }
 
         try:
@@ -117,7 +115,9 @@ class TaskManager:
                 ) as response:
                     if response.status == 200:
                         result = await response.json()
-                        print(f"✅ Worker {worker.id} recebeu o chunk: {result}")
+                        print(
+                            f"✅ Worker {worker.id} recebeu o chunk: {result['chunk_id']} \n Tempo Utilizado: {result['tempo_calculo']}"
+                        )
                     else:
                         print(
                             f"❌ Erro ao enviar para {worker.url}: Status {response.status}"
@@ -126,19 +126,21 @@ class TaskManager:
             print(f"❌ Erro ao conectar com worker {worker.id}: {e}")
             worker.status = True
 
-    async def process_result(
-        self, task_id: str, result: dict, is_benchmark: bool = False
-    ):
-        task = self.benchmark_tasks[task_id] if is_benchmark else self.tasks[task_id]
+    async def process_result(self, task_id: str, result: dict):
+        task = self.tasks[task_id]
         if not task:
             return {"error": "Tarefa não encontrada"}
 
         chunk_id = result.get("chunk_id")
 
+        if chunk_id == "full":
+            self.tempo_full = result.get("tempo_calculo", 0)
+        else:
+            self.tempo_chunk += result.get("tempo_calculo", 0)
+
         task.completed_chunks[chunk_id] = result
         tempo = result.get("tempo_calculo", "N/A")
         print(f"✅ Chunk {chunk_id} concluído em {tempo}s")
-        print(f"   ({len(task.completed_chunks)}/{len(task.subtasks)} chunks)")
 
         if len(task.completed_chunks) == len(task.subtasks):
             elapsed = time.time() - task.start_time
@@ -149,6 +151,42 @@ class TaskManager:
             for worker in self.workers.values():
                 worker.status = True
 
-            return {"status": "ok", "message": "Tarefa concluída"}
+            self.print_comparison_result()
+
+            return {
+                "status": "ok",
+                "message": "Tarefa concluída",
+                "elapsed_time": elapsed,
+            }
         else:
             return {"status": "ok", "message": "Chunk registrado"}
+
+    def print_comparison_result(self):
+        if self.tempo_full == 0:
+            print("⚠️ Tempo full não calculado ainda")
+            return
+
+        diferenca = self.tempo_full - self.tempo_chunk
+        percentual = (
+            (abs(diferenca) / self.tempo_full * 100) if self.tempo_full > 0 else 0
+        )
+
+        print("\n" + "=" * 70)
+        print("📊 ANÁLISE COMPARATIVA DE PERFORMANCE")
+        print("=" * 70)
+
+        print(f"\n📦 TAREFA INTEIRA (full):")
+        print(f"   {self.tempo_full:.2f}s")
+
+        print(f"\n🔀 CHUNKS DISTRIBUÍDOS (Soma dos tempos):")
+        print(f"   {self.tempo_chunk:.2f}s")
+
+        print(f"\n📈 COMPARAÇÃO:")
+        print(f"   Diferença: {diferenca:.2f}s")
+
+        if diferenca > 0:
+            print(f"   ✨ {percentual:.2f}% mais rápido com chunks distribuídos")
+        else:
+            print(f"   ⚠️ {percentual:.2f}% mais lento com chunks distribuídos")
+
+        print("\n" + "=" * 70 + "\n")
